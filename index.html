@@ -46,6 +46,7 @@ html, body { margin: 0; }
 body {
   background: var(--bg); color: var(--fg); font: 16px/1.45 var(--font);
   -webkit-font-smoothing: antialiased; min-height: 100vh;
+  padding-top: env(safe-area-inset-top, 0px);  /* keep the header below the notch / Dynamic Island */
 }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -191,7 +192,7 @@ input[type=range] { width: 100%; accent-color: var(--accent-2); height: 32px; }
 /* sheet */
 .overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.7); display: flex; align-items: flex-end; justify-content: center; animation: fade .18s ease; }
 .sheet {
-  background: var(--surface); width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface); width: 100%; max-width: 640px; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px); overflow-y: auto; overscroll-behavior: contain;
   border-radius: 24px 24px 0 0; padding: 10px max(18px, env(safe-area-inset-right, 0px)) calc(22px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left, 0px));
   display: flex; flex-direction: column; gap: 14px; animation: up .22s cubic-bezier(.2,.8,.2,1);
 }
