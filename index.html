@@ -34,7 +34,7 @@
   --warm: #ff8a4c;        /* ember: sleep, streaks */
   --danger: #ff6b6b;
   --h1: #e0283f; --h2: #ff7d8f; --h3: #ff8a4c; --h4: #e8c26a; --h5: #c9bfc1; --h6: #9e2bff;
-  --hgt: #b77bff; --h7: #5fd3e8; --up: #ff4d64; --down: #9b8c8f;  /* progress chart: height line, extra lift color, up/down */
+  --water: #4fb3ff; --hgt: #b77bff; --h7: #5fd3e8; --up: #ff4d64; --down: #9b8c8f;  /* progress chart: height line, extra lift color, up/down */
   --radius: 16px;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
   --font-display: "Barlow Condensed", "SF Pro Display", -apple-system, "Arial Narrow", system-ui, sans-serif;
@@ -127,6 +127,19 @@ main {
 .counter button { width: 44px; height: 44px; border-radius: 14px; border: 0; background: var(--surface-2); font-size: 22px; font-weight: 600; display: grid; place-items: center; }
 .counter button.plus { background: color-mix(in srgb, var(--hc, var(--accent)) 25%, var(--surface-2)); color: var(--hc, var(--accent)); }
 .counter button.info { width: 32px; height: 32px; border-radius: 50%; font: 700 italic 16px/1 Georgia, "Times New Roman", serif; color: var(--muted); background: transparent; border: 1.5px solid var(--line); margin-right: 2px; }
+.fuel-line { display: flex; align-items: center; gap: 12px; }
+.ringwrap { position: relative; width: 64px; height: 64px; flex: none; display: grid; place-items: center; }
+.ringwrap .ring { position: absolute; inset: 0; }
+.fv { font: 800 30px/1 var(--font-display); }
+.fv small { font: 700 15px var(--font); color: var(--muted); }
+.wbtn { height: 44px; padding: 0 14px; border-radius: 14px; border: 0; flex: none; font: 800 17px/1 var(--font-display); letter-spacing: .04em; background: color-mix(in srgb, var(--water) 22%, var(--surface-2)); color: var(--water); }
+.wbtn.food { background: color-mix(in srgb, var(--warm) 22%, var(--surface-2)); color: var(--warm); }
+.wmore { width: 36px; height: 44px; border-radius: 12px; border: 0; flex: none; background: var(--surface-2); color: var(--muted); font-size: 12px; letter-spacing: 1px; }
+.chips.qf button { font-size: 14px; }
+.chips.qf button .num { color: var(--warm); font-weight: 700; margin-left: 4px; }
+.foodlist { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.frow { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--fg); padding: 10px 2px; font-size: 15px; min-height: 44px; }
+.frow:last-child { border-bottom: 0; }
 .counter .count { min-width: 32px; text-align: center; font: 800 28px var(--font-display); font-variant-numeric: tabular-nums; }
 .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: var(--surface-2); color: var(--muted); }
 .pill.streak { background: color-mix(in srgb, var(--warm) 20%, transparent); color: var(--warm); }
@@ -550,13 +563,13 @@ body.diary-open .dsheet { min-height: calc(100dvh - 205px - env(safe-area-inset-
 'use strict';
 
 /* ---------- storage (IndexedDB, with in-memory fallback) ---------- */
-const STORES = ['weights', 'heights', 'photos', 'habits', 'habitLogs', 'sleep', 'moods', 'kv', 'lifts', 'workouts', 'diary'];
+const STORES = ['weights', 'heights', 'photos', 'habits', 'habitLogs', 'sleep', 'moods', 'kv', 'lifts', 'workouts', 'diary', 'food', 'water'];
 let db = null;
 const mem = {}; STORES.forEach(s => mem[s] = new Map());
 function openDB() {
   return new Promise((res, rej) => {
     let r;
-    try { r = indexedDB.open('steady', 4); } catch (e) { return rej(e); }
+    try { r = indexedDB.open('steady', 5); } catch (e) { return rej(e); }
     r.onupgradeneeded = () => { const d = r.result; STORES.forEach(s => { if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); }); };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -571,12 +584,14 @@ const store = {
 };
 
 /* in-memory state */
-const S = { diary: [], workouts: new Map(), lifts: [], weights: [], heights: [], photos: [], habits: [], logs: new Map(), sleep: new Map(), moods: new Map(), kv: {} };
+const S = { food: [], water: new Map(), diary: [], workouts: new Map(), lifts: [], weights: [], heights: [], photos: [], habits: [], logs: new Map(), sleep: new Map(), moods: new Map(), kv: {} };
 async function loadAll() {
   S.weights = await store.all('weights');
   S.lifts = await store.all('lifts');
   S.workouts = new Map((await store.all('workouts')).map(w => [w.id, w]));
   S.diary = await store.all('diary');
+  S.food = await store.all('food');
+  S.water = new Map((await store.all('water')).map(x => [x.id, x]));
   S.heights = await store.all('heights');
   S.photos = await store.all('photos');
   S.habits = (await store.all('habits')).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -835,6 +850,7 @@ function renderToday() {
   });
   html += `</section>`;
 
+  html += fuelCardHTML(d);
   // gym
   const wo = S.workouts.get(d);
   html += `<section class="card"><div class="card-head"><span class="eyebrow">Gym</span>${wo ? '<button class="link" data-workout="' + d + '">Edit</button>' : ''}</div>`;
@@ -1386,11 +1402,15 @@ async function loadPractice() {
   await store.put('kv', { id: 'checkins', v: { ...(S.kv.checkins || {}), [D(29).slice(0, 7)]: { date: D(29), note: 'Practice: squat 135 by next month' } } });
   for (const [n, title, text] of [[27, 'Day one again', "Started tracking everything today. Kind of nervous about seeing the real numbers but I'd rather know. Gym felt good, squat was heavy."], [14, 'Halfway', "Two weeks in. Cut way back on scuzz this week and I can actually feel it on the stairs. Took my block photo, not sure I see a difference yet but the lifts went up."], [3, 'Good week', "Slept better most nights. Hit a PR on chest press. Still want to get the zooties down on weeknights, going to try the 2 hours before bed thing."]])
     await store.put('diary', { id: 'demo-d' + n, date: D(n), title, text, demo: true, t: 1 });
+  { const MEALS = [['Eggs and toast', 420, 26], ['Chicken rice bowl', 760, 48], ['Protein shake', 280, 40], ['Pizza slices', 860, 34], ['Burrito', 880, 40], ['Turkey sandwich', 520, 32], ['Pasta', 700, 28], ['Greek yogurt', 180, 17], ['Chips', 300, 4]];
+    for (let n = 29; n >= 1; n--) { const d = D(n); const f = (29 - n) / 28;
+      if (!S.water.has(d)) await store.put('water', { id: d, date: d, oz: Math.round(40 + 35 * f + jit(14)), demo: true });
+      const k = 3 + Math.floor(R() * 2); for (let i = 0; i < k; i++) { const m = MEALS[Math.floor(R() * MEALS.length)]; await store.put('food', { id: `demo-f${n}-${i}`, date: d, name: m[0], kcal: m[1], protein: m[2], demo: true, t: i + 1 }); } } }
   await store.put('kv', { id: 'practice', v: true });
   await loadAll(); await ensureBlocks();
 }
 async function clearPractice() {
-  for (const st of ['weights', 'heights', 'workouts', 'habitLogs', 'moods', 'sleep', 'photos', 'lifts', 'diary']) for (const r of await store.all(st)) if (r.demo) await store.del(st, r.id);
+  for (const st of ['weights', 'heights', 'workouts', 'habitLogs', 'moods', 'sleep', 'photos', 'lifts', 'diary', 'food', 'water']) for (const r of await store.all(st)) if (r.demo) await store.del(st, r.id);
   urlCache.forEach(u => URL.revokeObjectURL(u)); urlCache.clear();
   await loadAll();
   if (S.kv.preDemoBlocks) await setKV('blocks', S.kv.preDemoBlocks); else { await store.del('kv', 'blocks'); delete S.kv.blocks; }
@@ -1754,6 +1774,9 @@ function dayDetailHTML(d) {
   h += `<div class="entry"><span class="grow muted">Mood</span>${mood ? `<span class="v" style="color:var(--accent-2)">${mood.score}/10 · ${esc(moodWord(mood.score))}</span>` : '<span class="muted">–</span>'}</div>`;
   if (mood?.note) h += `<div class="small note-text" style="padding:0 0 10px">${esc(mood.note)}</div>`;
   h += `<div class="entry"><span class="grow muted">Sleep</span>${sl ? `<span class="v" style="color:var(--warm)">${fmtHM(sl.hours)} · ${sl.quality}/5</span>` : '<span class="muted">–</span>'}</div>`;
+  { const oz = waterOz(d), fs = foodOn(d), kc = fs.reduce((s, f) => s + (f.kcal || 0), 0), pr = fs.reduce((s, f) => s + (f.protein || 0), 0);
+    h += `<div class="entry"><span class="grow muted">Water</span>${oz ? `<span class="v" style="color:var(--water)">${+oz.toFixed(1)} oz</span>` : '<span class="muted">–</span>'}</div>`;
+    h += `<div class="entry"><span class="grow muted">Food</span>${fs.length ? `<span class="v" style="color:var(--warm)">${kc.toLocaleString()} cal${pr ? ` · ${pr}g protein` : ''}</span>` : '<span class="muted">–</span>'}</div>`; }
   if (w) h += `<div class="entry"><span class="grow muted">Weight</span><span class="v">${w.lbs.toFixed(1)} lbs</span></div>`;
   if (hgt) h += `<div class="entry"><span class="grow muted">Height</span><span class="v">${ftIn(hgt.inches)}</span></div>`;
   h += `</div>`;
@@ -1781,7 +1804,7 @@ async function buildBackup() {
   const photos = [];
   for (const p of S.photos) photos.push({ ...p, blob: undefined, image: await blobToDataURL(p.blob) });
   const kv = { ...S.kv }; delete kv.lastBackup;
-  const data = { app: 'steady', version: 1, exportedAt: new Date().toISOString(), weights: S.weights, heights: S.heights, lifts: S.lifts, workouts: [...S.workouts.values()], diary: S.diary, habits: S.habits, habitLogs: [...S.logs.values()], sleep: [...S.sleep.values()], moods: [...S.moods.values()], kv, photos };
+  const data = { app: 'steady', version: 1, exportedAt: new Date().toISOString(), weights: S.weights, heights: S.heights, lifts: S.lifts, workouts: [...S.workouts.values()], diary: S.diary, food: S.food, water: [...S.water.values()], habits: S.habits, habitLogs: [...S.logs.values()], sleep: [...S.sleep.values()], moods: [...S.moods.values()], kv, photos };
   return new File([JSON.stringify(data)], `op-phx-backup-${today()}.json`, { type: 'application/json' });
 }
 async function restore(data) {
@@ -1792,6 +1815,8 @@ async function restore(data) {
   for (const l of data.lifts || []) await store.put('lifts', l);
   for (const w of data.workouts || []) await store.put('workouts', w);
   for (const x of data.diary || []) await store.put('diary', x);
+  for (const x of data.food || []) await store.put('food', x);
+  for (const x of data.water || []) await store.put('water', x);
   for (const h of data.heights || []) await store.put('heights', h);
   for (const h of data.habits || []) await store.put('habits', h);
   for (const l of data.habitLogs || []) await store.put('habitLogs', l);
@@ -1869,6 +1894,9 @@ document.addEventListener('click', async e => {
   if (ds.tab) return go(ds.tab);
   if (ds.day) { const nd = addDays(ui.day, +ds.day); if (nd <= today()) { ui.day = nd; render(); } return; }
   if (ds.mood) return moodSheet(ui.day, +ds.mood);
+  if (ds.water) { await setWater(ui.day, waterOz(ui.day) + +ds.water); if (navigator.vibrate) try { navigator.vibrate(8); } catch {} return render(); }
+  if (ds.qf !== undefined) { const f = frequentFoods(4)[+ds.qf]; if (f) { await addFood(ui.day, f.name, f.kcal, f.protein); render(); toast(`Added ${f.name} · ${f.kcal} cal`); } return; }
+  if (ds.food) return foodSheet(ui.day, ds.food);
   if (ds.hinfo) { const h = S.habits.find(x => x.id === ds.hinfo); if (h) return logSheet(h, ui.day, true); }
   if (ds.inc) { const h = S.habits.find(x => x.id === ds.inc); if (h && h.remind && ui.day === today() && (infoOf(h).about || infoOf(h).tips?.length) && !remindSeen(h)) { markRemindSeen(h); return logSheet(h, ui.day); } }
   if (ds.inc || ds.dec) { const id = ds.inc || ds.dec; await setCount(id, ui.day, cnt(id, ui.day) + (ds.inc ? 1 : -1)); if (navigator.vibrate) try { navigator.vibrate(8); } catch {} return render(); }
@@ -1901,6 +1929,9 @@ document.addEventListener('click', async e => {
     case 'height': return heightSheet();
     case 'photo': return photoSheet();
     case 'diary': return diarySheet();
+    case 'water': return waterSheet(ui.day);
+    case 'food': return foodSheet(ui.day);
+    case 'fuelgoals': return fuelGoalsSheet();
     case 'dopen': return openDiary();
     case 'dskip': return skipDiary();
     case 'dclose': return closeDiary();
@@ -1924,6 +1955,95 @@ let lastSeen = today();
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveDiaryPage(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && ui.hcShow) { ui.hcShow = false; if (ui.tab === 'habits') render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== lastSeen) { if (ui.day === lastSeen) ui.day = today(); lastSeen = today(); render(); } });
+
+/* ---------- FUEL: water + food ---------- */
+const waterOz = d => S.water.get(d)?.oz || 0;
+const foodOn = d => S.food.filter(f => f.date === d).sort((a, b) => (a.t || 0) - (b.t || 0));
+const fuelGoals = () => ({ water: S.kv.waterGoal || 80, kcal: S.kv.kcalGoal || 0, protein: S.kv.proteinGoal || 0 });
+async function setWater(d, oz) {
+  oz = Math.max(0, Math.round(oz * 10) / 10);
+  if (!oz) { S.water.delete(d); await store.del('water', d); return; }
+  const v = { ...(S.water.get(d) || {}), id: d, date: d, oz }; delete v.demo; S.water.set(d, v); await store.put('water', v);
+}
+function frequentFoods(n = 6) {
+  const m = new Map();
+  for (const f of S.food) { if (!f.name) continue; const k = f.name.trim().toLowerCase(); const e = m.get(k) || { name: f.name.trim(), kcal: f.kcal, protein: f.protein, n: 0, t: 0 }; e.n++; if ((f.t || 0) >= e.t) { e.t = f.t || 0; e.kcal = f.kcal; e.protein = f.protein; e.name = f.name.trim(); } m.set(k, e); }
+  return [...m.values()].sort((a, b) => b.n - a.n || b.t - a.t).slice(0, n);
+}
+async function addFood(d, name, kcal, protein) {
+  const v = { id: uid(), date: d, name: (name || '').trim(), kcal: Math.round(kcal), protein: protein ? Math.round(protein) : null, t: Date.now() };
+  await store.put('food', v); S.food.push(v); return v;
+}
+const ringSVG = (frac, color, size = 64, sw = 7) => { const r = (size - sw) / 2, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac)); return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="ring"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="${sw}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`; };
+const DROP = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2.5c-.4 0-.7.2-.9.5C9 6 5.5 10.6 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10.6 15 6 12.9 3c-.2-.3-.5-.5-.9-.5z"/></svg>';
+function fuelCardHTML(d) {
+  const g = fuelGoals(), oz = waterOz(d), fs = foodOn(d), kc = fs.reduce((s, f) => s + (f.kcal || 0), 0), pr = fs.reduce((s, f) => s + (f.protein || 0), 0);
+  const quick = frequentFoods(4);
+  let h = `<section class="card fuel"><div class="card-head"><span class="eyebrow">Fuel</span><button class="link" data-act="fuelgoals">Goals</button></div>
+    <div class="fuel-line"><div class="ringwrap" style="color:var(--water)">${ringSVG(oz / g.water, 'var(--water)')}<span>${DROP}</span></div>
+      <div class="grow"><div class="fv num">${+oz.toFixed(1)}<small> / ${g.water} oz</small></div><div class="sub">${oz >= g.water ? 'Goal hit. Nice.' : `${Math.ceil((g.water - oz) / 8)} more glasses to go`}</div></div>
+      <button class="wbtn" data-water="8" aria-label="Add 8 ounces of water">+8 oz</button><button class="wmore" data-act="water" aria-label="More water options">•••</button></div>
+    <div class="fuel-line"><div class="ringwrap" style="color:var(--warm)">${ringSVG(g.kcal ? kc / g.kcal : 0, 'var(--warm)')}<span class="num" style="font:800 13px var(--font-display)">CAL</span></div>
+      <div class="grow"><div class="fv num">${kc.toLocaleString()}<small>${g.kcal ? ` / ${g.kcal.toLocaleString()}` : ''} cal</small></div><div class="sub">${pr ? `${pr}g protein${g.protein ? ` of ${g.protein}` : ''}` : (g.kcal ? `${Math.max(0, g.kcal - kc).toLocaleString()} left` : 'Tap Goals to set a target')}</div></div>
+      <button class="wbtn food" data-act="food">+ Food</button></div>`;
+  if (quick.length) h += `<div class="chips qf">${quick.map((f, i) => `<button data-qf="${i}">${esc(f.name)} <span class="num">${f.kcal}</span></button>`).join('')}</div>`;
+  if (fs.length) h += `<div class="foodlist">${fs.map(f => `<button class="frow" data-food="${f.id}"><span class="grow">${esc(f.name || 'Food')}</span>${f.protein ? `<span class="muted num">${f.protein}g</span>` : ''}<span class="num">${f.kcal}</span></button>`).join('')}</div>`;
+  return h + `</section>`;
+}
+function waterSheet(d) {
+  const g = fuelGoals();
+  openSheet(`<h2>Water</h2><div class="small muted">${d === today() ? 'Today' : fmtLong(d)} · goal ${g.water} oz</div>
+    <label class="field">Total (oz)<input class="input num" id="woz" type="number" inputmode="decimal" step="1" min="0" value="${+waterOz(d).toFixed(1)}"></label>
+    <div class="eyebrow">Add</div><div class="chips" id="wch">${[4, 8, 12, 16, 20, 24, 32].map(n => `<button type="button" data-w="${n}">+${n}</button>`).join('')}<button type="button" data-w="-8">−8</button></div>
+    <div class="small muted">A regular glass is about 8 oz, a standard water bottle is 16.9, and a big gym bottle is around 32.</div>
+    <div class="actions"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-save>Save</button></div>`, sh => {
+    $('[data-x]', sh).onclick = closeSheet;
+    const inp = $('#woz', sh);
+    sh.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { inp.value = Math.max(0, (parseFloat(inp.value) || 0) + +b.dataset.w); });
+    $('[data-save]', sh).onclick = async () => { await setWater(d, parseFloat(inp.value) || 0); closeSheet(); render(); };
+  });
+}
+function foodSheet(d, id) {
+  const ex = id ? S.food.find(f => f.id === id) : null, quick = frequentFoods(8);
+  const names = frequentFoods(40);
+  openSheet(`<h2>${ex ? 'Edit food' : 'Add food'}</h2>
+    ${!ex && quick.length ? `<div class="eyebrow">One tap</div><div class="chips qf">${quick.map((f, i) => `<button type="button" data-q="${i}">${esc(f.name)} <span class="num">${f.kcal}</span></button>`).join('')}</div>` : ''}
+    <label class="field">What was it? (optional)<input class="input" id="fn" list="fnl" maxlength="60" value="${esc(ex?.name || '')}" placeholder="Chicken bowl, protein shake…" autocomplete="off"><datalist id="fnl">${names.map(f => `<option value="${esc(f.name)}">`).join('')}</datalist></label>
+    <div class="two"><label class="field">Calories<input class="input num" id="fk" type="number" inputmode="numeric" min="0" step="10" value="${ex?.kcal ?? ''}" placeholder="500"></label>
+    <label class="field">Protein (g, optional)<input class="input num" id="fp" type="number" inputmode="numeric" min="0" value="${ex?.protein ?? ''}" placeholder="30"></label></div>
+    <div class="small muted">Guessing is fine. Close enough every day beats perfect once in a while. Food labels and restaurant apps list calories if you want to check.</div>
+    <div class="actions">${ex ? '<button class="btn danger" data-del>Delete</button>' : '<button class="btn ghost" data-x>Cancel</button>'}<button class="btn primary" data-save>${ex ? 'Save' : 'Add'}</button></div>`, sh => {
+    const x = $('[data-x]', sh); if (x) x.onclick = closeSheet;
+    const fn = $('#fn', sh), fk = $('#fk', sh), fp = $('#fp', sh);
+    fn.addEventListener('change', () => { const m = names.find(f => f.name.toLowerCase() === fn.value.trim().toLowerCase()); if (m && !fk.value) { fk.value = m.kcal; if (m.protein) fp.value = m.protein; } });
+    sh.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { const f = quick[+b.dataset.q]; await addFood(d, f.name, f.kcal, f.protein); closeSheet(); render(); toast(`Added ${f.name}`); });
+    $('[data-save]', sh).onclick = async () => {
+      const kcal = parseFloat(fk.value); if (!(kcal >= 0) || fk.value === '') return toast('Add the calories (a guess is fine)');
+      const protein = parseFloat(fp.value) || null;
+      if (ex) { const v = { ...ex, name: fn.value.trim(), kcal: Math.round(kcal), protein: protein ? Math.round(protein) : null }; delete v.demo; await store.put('food', v); S.food = S.food.map(f => f.id === v.id ? v : f); }
+      else await addFood(d, fn.value, kcal, protein);
+      closeSheet(); render(); toast(ex ? 'Saved' : 'Added');
+    };
+    const del = $('[data-del]', sh); if (del) del.onclick = async () => { await store.del('food', ex.id); S.food = S.food.filter(f => f.id !== ex.id); closeSheet(); render(); toast('Deleted'); };
+  });
+}
+function fuelGoalsSheet() {
+  const g = fuelGoals(), lw = sortByDate(S.weights).pop()?.lbs;
+  const est = lw ? `<div class="callout small">Rough starting points for ${lw.toFixed(0)} lbs and lifting: water about ${Math.round(lw / 2 + 16)} oz, calories ${Math.round(lw * 16 / 50) * 50}–${Math.round(lw * 18 / 50) * 50} a day to build muscle, and protein about ${Math.round(lw * 0.7)}–${Math.round(lw)}g. Watch your weekly weigh-ins and adjust. If your weight isn't moving up and you want it to, eat a bit more.</div>` : '<div class="small muted">Log a weigh-in and this will suggest starting points based on your weight.</div>';
+  openSheet(`<h2>Fuel goals</h2>${est}
+    <label class="field">Water (oz a day)<input class="input num" id="gw" type="number" inputmode="numeric" min="8" value="${g.water}"></label>
+    <div class="two"><label class="field">Calories a day<input class="input num" id="gk" type="number" inputmode="numeric" min="0" step="50" value="${g.kcal || ''}" placeholder="Optional"></label>
+    <label class="field">Protein (g)<input class="input num" id="gp" type="number" inputmode="numeric" min="0" value="${g.protein || ''}" placeholder="Optional"></label></div>
+    <div class="actions"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-save>Save goals</button></div>`, sh => {
+    $('[data-x]', sh).onclick = closeSheet;
+    $('[data-save]', sh).onclick = async () => {
+      await setKV('waterGoal', Math.max(8, Math.round(parseFloat($('#gw', sh).value) || 80)));
+      await setKV('kcalGoal', Math.round(parseFloat($('#gk', sh).value) || 0));
+      await setKV('proteinGoal', Math.round(parseFloat($('#gp', sh).value) || 0));
+      closeSheet(); render(); toast('Goals saved');
+    };
+  });
+}
 
 /* ---------- DIARY ---------- */
 const DIARY_PROMPTS = ["What's one thing that went right today?", "How did your body feel today?", "What's been on your mind the most?", "What made today harder than it needed to be?", "What are you proud of this week?", "What do you want tomorrow to look like?", "Who or what helped you today?", "What would you tell yourself from a month ago?", "What did you crave today, and what did you do instead?", "Write whatever. Nobody else reads this."];
