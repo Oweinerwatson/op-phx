@@ -126,6 +126,7 @@ main {
 .counter { display: flex; align-items: center; gap: 6px; flex: none; }
 .counter button { width: 44px; height: 44px; border-radius: 14px; border: 0; background: var(--surface-2); font-size: 22px; font-weight: 600; display: grid; place-items: center; }
 .counter button.plus { background: color-mix(in srgb, var(--hc, var(--accent)) 25%, var(--surface-2)); color: var(--hc, var(--accent)); }
+.counter button.info { width: 32px; height: 32px; border-radius: 50%; font: 700 italic 16px/1 Georgia, "Times New Roman", serif; color: var(--muted); background: transparent; border: 1.5px solid var(--line); margin-right: 2px; }
 .counter .count { min-width: 32px; text-align: center; font: 800 28px var(--font-display); font-variant-numeric: tabular-nums; }
 .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: var(--surface-2); color: var(--muted); }
 .pill.streak { background: color-mix(in srgb, var(--warm) 20%, transparent); color: var(--warm); }
@@ -749,12 +750,23 @@ function reminderHTML(h) {
     ${info.about ? `<div class="small" style="color:var(--fg);opacity:.85">${esc(info.about)}</div>` : ''}
     ${others.length ? `<details class="more"><summary>Other times of day</summary>${others.map(t => `<div><b>${esc(t.label)}.</b> <span class="muted">${esc(t.text)}${t.rec ? ' ' + esc(t.rec) : ''}</span></div>`).join('')}</details>` : ''}`;
 }
-function logSheet(h, d) {
-  const n = cnt(h.id, d);
-  openSheet(`<div class="row"><span class="swatch" style="background:var(${h.color});height:26px"></span><h2 class="grow" style="overflow-wrap:anywhere">Log ${esc(h.name)}</h2><span class="pill num">${n} ${d === today() ? 'today' : 'that day'}</span></div>
+// the tips pop up once per part of the day (morning, afternoon, night); other taps just count
+function dayPart() {
+  const h = new Date().getHours();
+  if (h < 5) return { key: addDays(today(), -1) + '|night', name: 'Night', next: 'tomorrow morning' };
+  if (h < 12) return { key: today() + '|morning', name: 'Morning', next: 'this afternoon' };
+  if (h < 17) return { key: today() + '|afternoon', name: 'Afternoon', next: 'tonight' };
+  return { key: today() + '|night', name: 'Night', next: 'tomorrow morning' };
+}
+const remindSeen = h => (S.kv.remindSeen || {})[h.id] === dayPart().key;
+function markRemindSeen(h) { setKV('remindSeen', { ...(S.kv.remindSeen || {}), [h.id]: dayPart().key }); }
+function logSheet(h, d, info) {
+  const n = cnt(h.id, d), dp = dayPart();
+  openSheet(`<div class="row"><span class="swatch" style="background:var(${h.color});height:26px"></span><h2 class="grow" style="overflow-wrap:anywhere">${info ? 'About' : 'Log'} ${esc(h.name)}</h2><span class="pill num">${n} ${d === today() ? 'today' : 'that day'}</span></div>
+    ${info ? '' : `<div class="small muted">${dp.name} reminder. Until ${dp.next}, tapping + just adds one. Tap the <b>i</b> next to it any time to see this again.</div>`}
     ${reminderHTML(h)}
-    <div class="actions"><button class="btn ghost" data-x>Skip this one</button><button class="btn primary" data-log>Log it</button></div>`, sh => {
-    $('[data-x]', sh).onclick = () => { closeSheet(); toast('Nice. Skipping counts.'); };
+    <div class="actions"><button class="btn ghost" data-x>${info ? 'Close' : 'Skip this one'}</button><button class="btn primary" data-log>${info ? 'Log one' : 'Log it'}</button></div>`, sh => {
+    $('[data-x]', sh).onclick = () => { closeSheet(); if (!info) toast('Nice. Skipping counts.'); };
     $('[data-log]', sh).onclick = async () => { await setCount(h.id, d, cnt(h.id, d) + 1); closeSheet(); render(); };
   });
 }
@@ -819,7 +831,7 @@ function renderToday() {
     const pill = h.streak ? `<span class="pill streak num">${st.cur} day streak</span>` : (h.dir !== 'less' && h.target && n >= h.target) ? '<span class="pill done">Goal met</span>' : '';
     html += `<div class="habit" style="--hc:var(${h.color})"><span class="swatch" style="background:var(${h.color})"></span>
       <div class="grow"><button class="name" data-habit="${h.id}">${esc(h.name)}</button><div class="row small muted" style="gap:6px;flex-wrap:wrap">${goalText(h)} ${pill}</div></div>
-      <div class="counter"><button data-dec="${h.id}" aria-label="Minus one">−</button><span class="count">${n}</span><button class="plus" data-inc="${h.id}" aria-label="Plus one">+</button></div></div>`;
+      <div class="counter">${h.remind && (infoOf(h).about || infoOf(h).tips?.length) ? `<button class="info" data-hinfo="${h.id}" aria-label="About ${esc(h.name)}">i</button>` : ''}<button data-dec="${h.id}" aria-label="Minus one">−</button><span class="count">${n}</span><button class="plus" data-inc="${h.id}" aria-label="Plus one">+</button></div></div>`;
   });
   html += `</section>`;
 
@@ -1857,7 +1869,8 @@ document.addEventListener('click', async e => {
   if (ds.tab) return go(ds.tab);
   if (ds.day) { const nd = addDays(ui.day, +ds.day); if (nd <= today()) { ui.day = nd; render(); } return; }
   if (ds.mood) return moodSheet(ui.day, +ds.mood);
-  if (ds.inc) { const h = S.habits.find(x => x.id === ds.inc); if (h && h.remind && (infoOf(h).about || infoOf(h).tips?.length)) return logSheet(h, ui.day); }
+  if (ds.hinfo) { const h = S.habits.find(x => x.id === ds.hinfo); if (h) return logSheet(h, ui.day, true); }
+  if (ds.inc) { const h = S.habits.find(x => x.id === ds.inc); if (h && h.remind && ui.day === today() && (infoOf(h).about || infoOf(h).tips?.length) && !remindSeen(h)) { markRemindSeen(h); return logSheet(h, ui.day); } }
   if (ds.inc || ds.dec) { const id = ds.inc || ds.dec; await setCount(id, ui.day, cnt(id, ui.day) + (ds.inc ? 1 : -1)); if (navigator.vibrate) try { navigator.vibrate(8); } catch {} return render(); }
   if (ds.hc) { ui.hcShow = !ui.hcShow; return render(); }
   if (ds.hcr) { ui.hcRange = +ds.hcr; return render(); }
