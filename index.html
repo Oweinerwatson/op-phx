@@ -742,12 +742,40 @@ const PRESETS = [
       { label: 'Late at night', from: 21, to: 5, text: "It's a stimulant, so it delays sleep and makes it lighter, and cravings can wake you up early.",
         rec: 'Make the last one at least 2 hours before bed, and keep it out of reach of your bed.' },
     ] } },
+  { key: 'slurp', name: 'Slurp Juices', color: '--h3', info: {
+    about: "Alcohol slows your brain and body down. A brain still developing (until about 25) takes a bigger hit to memory and learning from heavy drinking. It also works against your gains: it cuts muscle repair after training and lowers testosterone for a day or so after a big night. Sweet mixed drinks and canned cocktails hide how strong they are, and one can or cup is often 1.5 to 3 standard drinks.",
+    tips: [
+      { label: 'Daytime', from: 5, to: 17, text: 'Drinking during the day stacks up over hours and wipes out the rest of it: energy, focus, eating and the gym.',
+        rec: "If something's planned for tonight, keep the day dry and eat a real meal with protein before you start." },
+      { label: 'Evening', from: 17, to: 22, text: 'Your body only clears about one standard drink an hour. Anything faster just keeps stacking up. Drinking right after a workout also cuts into the muscle repair you just trained for.',
+        rec: 'Pick your number before you start, eat first, go one drink an hour, and have a glass of water between each one.' },
+      { label: 'Late night', from: 22, to: 5, text: "It knocks you out but wrecks the second half of the night, with less REM, more waking up, and a dry, wiped-out morning. Mixing with zooties is the classic way to green out and throw up, and drinking makes scuzz cravings way stronger.",
+        rec: "Stop 2 to 3 hours before bed and down a big glass of water. Never drive, or get in a car with anyone who's been drinking." },
+    ] } },
+  { key: 'shots', name: 'Shots', color: '--h4', info: {
+    about: "A shot is a full standard drink that goes down in one second. Your blood alcohol keeps climbing for 30 to 90 minutes after your last one, which is how people go from fine to way too drunk without noticing. Lots of shots in a short time is the main way people end up with alcohol poisoning.",
+    tips: [
+      { label: 'Daytime', from: 5, to: 17, text: 'Shots on an empty stomach during the day hit fast and leave you useless for the rest of it.',
+        rec: "Save it for later if at all, and eat a real meal first if anything's planned." },
+      { label: 'Pregame and evening', from: 17, to: 22, text: "Shots before going out keep climbing on the way there, and they all hit at once when you arrive.",
+        rec: 'Space them at least 30 to 60 minutes apart and eat first. Once you feel it, switch to water, because more is still on the way.' },
+      { label: 'Late night', from: 22, to: 5, text: 'Late shots land on top of everything else and keep rising after you stop, right when you are about to sleep.',
+        rec: "If someone can't be woken up, is breathing slowly or unevenly, or throws up while passed out, call 911. Roll them onto their side and don't leave them alone." },
+    ] } },
 ];
 const presetOf = h => PRESETS.find(p => p.key === h.preset);
 function infoOf(h) { const p = presetOf(h); return p ? { tips: p.info.tips, about: h.info?.about || p.info.about } : (h.info || {}); }
 const inRange = (t, h) => t.from <= t.to ? h >= t.from && h < t.to : h >= t.from || h < t.to;
 async function seedPresets() {
   for (const h of S.habits) { if (!h.preset) { const p = PRESETS.find(p => p.name === h.name && h.info?.tips); if (p) { h.preset = p.key; await store.put('habits', h); } } }
+  // alcohol counters arrived later: add them once for everyone, after that they can be deleted like any habit
+  if (!S.kv.seededAlc && (S.kv.seeded || !S.habits.length)) {
+    if (S.kv.seeded) for (const p of PRESETS.filter(p => ['slurp', 'shots'].includes(p.key) && !S.habits.some(h => h.preset === p.key))) {
+      const h = { id: uid(), preset: p.key, name: p.name, dir: 'less', target: null, streak: false, color: p.color, created: today(), order: S.habits.length, info: p.info, remind: true };
+      S.habits.push(h); await store.put('habits', h);
+    }
+    await setKV('seededAlc', true);
+  }
   if (S.kv.seeded) return;
   if (!S.habits.length) {
     for (const [i, p] of PRESETS.entries()) {
